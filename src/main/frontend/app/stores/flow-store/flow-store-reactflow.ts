@@ -31,6 +31,7 @@ export type ReactFlowSliceState = {
     nodeId: string,
     updates: Partial<FlowNode> | ((node: FlowNode) => Partial<FlowNode>),
     nodeType?: string,
+    addHistory?: boolean,
   ) => void
   onEdgesChange: (changes: EdgeChange<Edge>[]) => void
   onNodesChange: (changes: NodeChange<FlowNode>[]) => void
@@ -54,7 +55,7 @@ export const createReactFlowSlice: StateCreator<ReactFlowSliceState & CanvasSlic
   setNodes(nodes: FlowNode[]): void {
     set((state) => addNodesHistoryStep(nodes, state))
   },
-  updateNode: (nodeId, updates, nodeType): void => {
+  updateNode: (nodeId, updates, nodeType, addHistory?: boolean): void => {
     set((state) => {
       const updatedNodes = state.nodes.map((node) => {
         if (node.id !== nodeId || (nodeType && nodeType !== node.type)) return node
@@ -62,7 +63,8 @@ export const createReactFlowSlice: StateCreator<ReactFlowSliceState & CanvasSlic
           typeof updates === 'function' ? { ...node, ...updates(node) } : { ...node, ...updates }
         return updatedNode as FlowNode
       })
-      return addNodesHistoryStep(updatedNodes, state)
+      if (addHistory) return addNodesHistoryStep(updatedNodes, state)
+      return { nodes: updatedNodes }
     })
   },
   onNodesChange: (changes): void => {
@@ -151,28 +153,27 @@ export const createReactFlowSlice: StateCreator<ReactFlowSliceState & CanvasSlic
     updateNode(
       parentId,
       (parentNode) => {
+        if (parentNode.type === 'sticky-note') return parentNode
         const updatedParentNode = { ...parentNode }
 
-        let data =
+        let updatedData: FlowNode['data'] | null = null
         if (parentNode.type === 'group-node')
-          return {
-            ...parentNode,
-            data: {
-              ...parentNode.data,
-              childrenNames: [...(parentNode.data.childrenNames ?? []), child.name],
-            },
+          updatedData = {
+            ...parentNode.data,
+            childrenNames: [...(parentNode.data.childrenNames ?? []), child.name],
           }
-        if (parentNode.type === 'component') {
-          return {
-            ...parentNode,
-            data: {
-              ...parentNode.data,
-              children: [...(parentNode.data.children ?? []), child],
-            },
+        else if (parentNode.type === 'component') {
+          updatedData = {
+            ...parentNode.data,
+            children: [...(parentNode.data.children ?? []), child],
           }
         }
+
+        if (updatedData) updatedParentNode.data = updatedData
+        return updatedParentNode
       },
       'component',
+      false,
     )
   },
   addHandle: (_nodeId, _handle): void => {
@@ -182,8 +183,11 @@ export const createReactFlowSlice: StateCreator<ReactFlowSliceState & CanvasSlic
     /* To be implemented */
   },
   createNodeId: (nodeType: string, parent?: FlowNode): string => {
-    // TODO
-    return ''
+    const counter = ++get().nodes.length
+    // radix of 16 for hexadecimal, padding with 'a' to ensure a 4 length id string
+    const uuid = counter.toString(16).padStart(4, 'a')
+    const parentPrefix = parent ? `${parent.id}-` : ''
+    return `${parentPrefix}${nodeType}${uuid}`
   },
 })
 
